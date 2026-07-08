@@ -34,10 +34,10 @@ from telethon.errors import FloodWaitError, SessionPasswordNeededError, PhoneCod
 from telethon.sessions import StringSession
 
 # ========== НАСТРОЙКИ (из переменных окружения) ==========
-API_TOKEN = os.getenv('TELEGRAM_TOKEN')
-API_ID = int(os.getenv('API_ID', 0))
-API_HASH = os.getenv('API_HASH')
-ADMIN_ID = int(os.getenv('ADMIN_ID', 0))
+API_TOKEN = os.getenv('TELEGRAM_TOKEN', '8029293386:AAG-Hih0eVun77YYcY8zf6PyDjQERmQCx9w')
+API_ID = int(os.getenv('TELEGRAM_API_ID', 38892524))
+API_HASH = os.getenv('TELEGRAM_API_HASH', 'd71ef1a657ab20d2a47a52130626c939')
+ADMIN_ID = int(os.getenv('ADMIN_ID', 5224743551))
 
 CHANNELS_FILE = 'saved_channels.json'
 SESSIONS_DIR = 'telegram_sessions'
@@ -84,11 +84,14 @@ class TranslatorManager:
             if not text or len(text) < 10:
                 return {'translated': text, 'was_translated': False, 'src_lang': 'unknown'}
             
+            # Определяем язык
             src = self.detect_language(text)
             
+            # Если текст уже на русском или не удалось определить, не переводим
             if src == 'ru' or src == 'unknown':
                 return {'translated': text, 'was_translated': False, 'src_lang': src}
             
+            # Переводим (без await!)
             result = self.translator.translate(text[:5000], dest='ru', src=src)
             
             if result and result.text:
@@ -118,16 +121,21 @@ def parse_search_keywords(text):
     if not text:
         return []
     
+    # Приводим к нижнему регистру для единообразия
     text = text.lower().strip()
     
+    # Если запрос "все" - специальный случай
     if text == 'все' or text == 'всё':
         return ['все']
     
+    # Разделяем по запятой и очищаем каждый запрос
     keywords = []
     for keyword in text.split(','):
+        # Удаляем лишние пробелы в начале и конце
         keyword = keyword.strip()
+        # Удаляем множественные пробелы внутри запроса
         keyword = re.sub(r'\s+', ' ', keyword)
-        if keyword:
+        if keyword:  # Добавляем только непустые запросы
             keywords.append(keyword)
     
     return keywords
@@ -140,11 +148,14 @@ def text_matches_keywords(text, keywords):
     if not text or not keywords:
         return False
     
+    # Приводим текст к нижнему регистру для сравнения
     text_lower = text.lower()
     
+    # Специальный случай - запрос "все"
     if keywords == ['все']:
         return True
     
+    # Проверяем каждое ключевое слово
     for keyword in keywords:
         if keyword in text_lower:
             return True
@@ -182,9 +193,13 @@ def export_channels_to_excel():
     try:
         channels = load_channels()
         
+        # Создаем DataFrame
         df = pd.DataFrame(channels)
+        
+        # Добавляем столбец с номером
         df.insert(0, '№', range(1, len(df) + 1))
         
+        # Сохраняем в Excel
         filename = f"channels_export_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
         filepath = os.path.join(UPLOADS_DIR, filename)
         
@@ -198,8 +213,10 @@ def export_channels_to_excel():
 def import_channels_from_excel(file_path):
     """Импортирует каналы из Excel файла"""
     try:
+        # Читаем Excel файл
         df = pd.read_excel(file_path, engine='openpyxl')
         
+        # Получаем текущие каналы
         current_channels = load_channels()
         current_urls = [ch['url'] for ch in current_channels]
         
@@ -207,10 +224,13 @@ def import_channels_from_excel(file_path):
         duplicates = []
         invalid = []
         
+        # Проходим по всем строкам
         for index, row in df.iterrows():
+            # Ищем столбцы с названием и ссылкой
             name_col = None
             url_col = None
             
+            # Автоматически определяем столбцы
             for col in df.columns:
                 col_lower = str(col).lower()
                 if 'название' in col_lower or 'name' in col_lower or 'канал' in col_lower:
@@ -218,13 +238,16 @@ def import_channels_from_excel(file_path):
                 if 'ссылка' in col_lower or 'url' in col_lower or 'link' in col_lower:
                     url_col = col
             
+            # Если нашли нужные столбцы
             if name_col and url_col:
                 name = str(row[name_col]).strip()
                 url = str(row[url_col]).strip()
                 
+                # Проверяем ссылку
                 if url and ('t.me/' in url or '@' in url):
                     url = normalize_channel_url(url)
                     
+                    # Проверяем дубликаты
                     if url in current_urls:
                         duplicates.append(f"{name} - {url}")
                     else:
@@ -233,6 +256,7 @@ def import_channels_from_excel(file_path):
                 else:
                     invalid.append(f"{name} - {url}")
         
+        # Добавляем новые каналы
         if new_channels:
             current_channels.extend(new_channels)
             save_channels(current_channels)
@@ -265,17 +289,21 @@ def import_channels_from_txt(file_path):
             if not line or line.startswith('#'):
                 continue
             
+            # Пытаемся разделить строку на название и ссылку
             parts = line.split(',')
             if len(parts) >= 2:
                 name = parts[0].strip()
                 url = parts[1].strip()
             else:
+                # Если только ссылка, пытаемся извлечь название
                 url = line
                 name = extract_channel_name(url) or url.split('/')[-1]
             
+            # Проверяем ссылку
             if url and ('t.me/' in url or '@' in url):
                 url = normalize_channel_url(url)
                 
+                # Проверяем дубликаты
                 if url in current_urls:
                     duplicates.append(f"{name} - {url}")
                 else:
@@ -284,6 +312,7 @@ def import_channels_from_txt(file_path):
             else:
                 invalid.append(f"{name} - {url}")
         
+        # Добавляем новые каналы
         if new_channels:
             current_channels.extend(new_channels)
             save_channels(current_channels)
@@ -402,6 +431,7 @@ def get_main_keyboard(user_id):
     kb = ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     
     if is_admin(user_id):
+        # Для админа - полный функционал
         kb.add(
             KeyboardButton("📋 Список каналов"),
             KeyboardButton("➕ Добавить канал"),
@@ -414,6 +444,7 @@ def get_main_keyboard(user_id):
             KeyboardButton("🚪 Выйти")
         )
     else:
+        # Для обычных пользователей - только просмотр и поиск
         kb.add(
             KeyboardButton("📋 Список каналов"),
             KeyboardButton("🔍 Поиск"),
@@ -427,6 +458,7 @@ def get_channels_menu_keyboard(user_id):
     kb = ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     
     if is_admin(user_id):
+        # Для админа - полное управление
         kb.add(
             KeyboardButton("➕ Добавить канал"),
             KeyboardButton("📥 Импорт каналов"),
@@ -434,6 +466,7 @@ def get_channels_menu_keyboard(user_id):
             KeyboardButton("◀️ Назад в меню")
         )
     else:
+        # Для обычных пользователей - только просмотр
         kb.add(
             KeyboardButton("◀️ Назад в меню")
         )
@@ -522,20 +555,25 @@ async def show_channels(m: types.Message):
         await m.reply("📭 Нет добавленных групп/каналов", reply_markup=get_channels_menu_keyboard(user_id))
         return
     
+    # Создаем клавиатуру со списком каналов
     kb = InlineKeyboardMarkup(row_width=2)
     
     for i, ch in enumerate(channels):
+        # Текст кнопки с названием канала
         btn_text = f"📢 {ch['name']}"
         
         if is_admin(user_id):
+            # Для админа - две кнопки в ряд: название и удалить
             btn = InlineKeyboardButton(btn_text, url=ch['url'])
             del_btn = InlineKeyboardButton("❌ Удалить", callback_data=f"delete_{i}")
             kb.row(btn, del_btn)
         else:
+            # Для обычных пользователей только одна кнопка
             btn = InlineKeyboardButton(btn_text, url=ch['url'])
             kb.add(btn)
     
     if is_admin(user_id):
+        # Добавляем кнопки управления для админа
         kb.add(
             InlineKeyboardButton("❌ Удалить все каналы", callback_data="delete_all"),
             InlineKeyboardButton("◀️ Назад в меню", callback_data="back_to_main")
@@ -543,6 +581,7 @@ async def show_channels(m: types.Message):
     else:
         kb.add(InlineKeyboardButton("◀️ Назад в меню", callback_data="back_to_main"))
     
+    # Формируем текст сообщения
     text = "📋 Список групп и каналов:\n\n"
     for i, ch in enumerate(channels, 1):
         text += f"{i}. {ch['name']}\n"
@@ -647,6 +686,7 @@ async def handle_document(message: types.Message):
     file_name = document.file_name
     file_ext = os.path.splitext(file_name)[1].lower()
     
+    # Проверяем расширение файла
     if state == 'waiting_excel_file' and file_ext not in ['.xlsx', '.xls']:
         await message.reply("❌ Пожалуйста, отправьте Excel файл (.xlsx или .xls)", reply_markup=get_main_keyboard(user_id))
         return
@@ -658,17 +698,21 @@ async def handle_document(message: types.Message):
     status_msg = await message.reply("🔄 Загружаю и обрабатываю файл...")
     
     try:
+        # Скачиваем файл
         file_path = os.path.join(UPLOADS_DIR, f"{user_id}_{file_name}")
         await document.download(destination_file=file_path)
         
+        # Обрабатываем файл
         if state == 'waiting_excel_file':
             result = import_channels_from_excel(file_path)
         else:
             result = import_channels_from_txt(file_path)
         
+        # Удаляем временный файл
         if os.path.exists(file_path):
             os.remove(file_path)
         
+        # Формируем ответ
         if result['success']:
             response = f"✅ Импорт завершен!\n\n"
             response += f"📊 Добавлено новых групп/каналов: {result['added']}\n"
@@ -685,6 +729,7 @@ async def handle_document(message: types.Message):
         await status_msg.delete()
         await message.reply(response, reply_markup=get_main_keyboard(user_id))
         
+        # Очищаем состояние
         del user_data[user_id]
         
     except Exception as e:
@@ -707,6 +752,7 @@ async def search_menu(m: types.Message):
         await start_auth(user_id, m)
         return
     
+    # Проверяем есть ли каналы
     channels = load_channels()
     if not channels:
         await m.reply("❌ Нет доступных групп/каналов для поиска", reply_markup=get_main_keyboard(user_id))
@@ -933,12 +979,14 @@ async def process_keywords(m: types.Message):
     user_id = m.from_user.id
     keywords_text = m.text.strip()
     
+    # Парсим ключевые слова
     keywords = parse_search_keywords(keywords_text)
     
     if not keywords:
         await m.reply("❌ Пожалуйста, введите хотя бы одно ключевое слово")
         return
     
+    # Формируем информационное сообщение о том, что ищем
     if keywords == ['все']:
         search_info = "🔍 Буду собирать ВСЕ сообщения"
     else:
@@ -983,6 +1031,7 @@ async def process_period(m: types.Message):
     user_data[user_id]['period_hours'] = hours
     user_data[user_id]['period_text'] = text
     
+    # Переходим сразу к выбору формата
     await m.reply("🖼️ Выбери формат отчета:", reply_markup=get_image_keyboard())
     user_data[user_id]['state'] = 'waiting_image'
 
@@ -1009,6 +1058,7 @@ async def process_custom_period(m: types.Message):
     user_data[user_id]['period_hours'] = hours
     user_data[user_id]['period_text'] = text
     
+    # Переходим сразу к выбору формата
     await m.reply("🖼️ Выбери формат отчета:", reply_markup=get_image_keyboard())
     user_data[user_id]['state'] = 'waiting_image'
 
@@ -1025,6 +1075,7 @@ async def process_image(m: types.Message):
     save_images = (text == "🖼️ С картинками")
     user_data[user_id]['save_images'] = save_images
     
+    # Формируем информационное сообщение о начале поиска
     keywords = user_data[user_id]['keywords']
     if keywords == ['все']:
         search_info = "ВСЕ сообщения"
@@ -1046,7 +1097,7 @@ async def collect_from_channels(user_id):
         stop_flags[user_id] = False
         
         data = user_data[user_id]
-        keywords = data['keywords']
+        keywords = data['keywords']  # Теперь это список ключевых слов
         channels = data['channels']
         hours = data['period_hours']
         save_images = data['save_images']
@@ -1068,6 +1119,7 @@ async def collect_from_channels(user_id):
         doc.add_heading('Поиск по Telegram группам и каналам', 0).alignment = 1
         doc.add_paragraph(f"Дата: {datetime.now(UTC_PLUS_10).strftime('%d.%m.%Y %H:%M')} (UTC+10)")
         
+        # Записываем информацию о поисковых запросах
         if keywords == ['все']:
             doc.add_paragraph("Поиск: ВСЕ сообщения")
         else:
@@ -1109,6 +1161,7 @@ async def collect_from_channels(user_id):
                         if d < start:
                             break
                     
+                    # Проверяем соответствие ключевым словам (с учетом регистра)
                     if keywords == ['все'] or (msg.text and text_matches_keywords(msg.text, keywords)):
                         posts.append(msg)
                         count += 1
@@ -1126,6 +1179,7 @@ async def collect_from_channels(user_id):
                         
                         if msg.text:
                             text = msg.text[:3000]
+                            # Всегда переводим на русский
                             trans = translator.translate_to_russian(text)
                             if trans['was_translated']:
                                 p.add_run(f"[Переведено с {trans['src_name']}]\n\n{trans['translated']}")
@@ -1196,6 +1250,9 @@ async def handle_callbacks(call: types.CallbackQuery):
     user_id = call.from_user.id
     data = call.data
     
+    print(f"Получен колбэк: {data} от пользователя {user_id}")  # Отладка
+    
+    # Обработка возврата в главное меню
     if data == "back_to_main":
         if user_id in user_data:
             del user_data[user_id]
@@ -1203,10 +1260,12 @@ async def handle_callbacks(call: types.CallbackQuery):
         await call.message.delete()
         return
     
+    # Только админ может выполнять удаление
     if not is_admin(user_id):
         await bot.send_message(user_id, "❌ Только для админа")
         return
     
+    # Обработка удаления всех каналов
     if data == "delete_all":
         channels = load_channels()
         if channels:
@@ -1217,18 +1276,27 @@ async def handle_callbacks(call: types.CallbackQuery):
             await bot.send_message(user_id, "📭 Нет каналов для удаления")
         return
     
+    # Обработка удаления одного канала
     if data.startswith("delete_"):
         try:
+            # Получаем индекс из данных
             idx = int(data.split("_")[1])
+            
+            # Загружаем текущие каналы
             channels = load_channels()
             
+            # Проверяем, что индекс валидный
             if 0 <= idx < len(channels):
+                # Удаляем канал
                 deleted = channels.pop(idx)
                 save_channels(channels)
                 
+                # Отправляем сообщение об успехе
                 await bot.send_message(user_id, f"✅ Канал удален: {deleted['name']}")
                 
+                # Обновляем сообщение со списком каналов
                 if channels:
+                    # Создаем новую клавиатуру
                     kb = InlineKeyboardMarkup(row_width=2)
                     
                     for i, ch in enumerate(channels):
@@ -1241,14 +1309,17 @@ async def handle_callbacks(call: types.CallbackQuery):
                         InlineKeyboardButton("◀️ Назад в меню", callback_data="back_to_main")
                     )
                     
+                    # Формируем текст
                     text = "📋 Список групп и каналов:\n\n"
                     for i, ch in enumerate(channels, 1):
                         text += f"{i}. {ch['name']}\n"
                     
                     text += f"\nВсего групп/каналов: {len(channels)}"
                     
+                    # Редактируем сообщение
                     await call.message.edit_text(text, reply_markup=kb)
                 else:
+                    # Если каналов больше нет
                     await call.message.edit_text("📭 Нет добавленных групп/каналов")
             else:
                 await bot.send_message(user_id, f"❌ Ошибка: канал с индексом {idx} не найден")
@@ -1283,58 +1354,3 @@ async def unknown(m: types.Message):
             await m.reply("❌ Только администратор может добавлять группы/каналы")
     else:
         await m.reply("Используй кнопки внизу экрана 👇", reply_markup=get_main_keyboard(user_id))
-
-# ========== ЗАПУСК НА RENDER ==========
-from flask import Flask, request, jsonify
-import threading
-import signal
-import sys
-
-# Создаём Flask-приложение для поддержания активности
-flask_app = Flask(__name__)
-
-@flask_app.route('/')
-def home():
-    return "🤖 Бот работает! (polling mode)"
-
-@flask_app.route('/health')
-def health():
-    return "OK", 200
-
-def run_bot_polling():
-    # Запускаем polling (блокирующий вызов) в отдельном потоке
-    executor.start_polling(dp, skip_updates=True)
-
-def shutdown(signal, frame):
-    print("Получен сигнал завершения, останавливаем бота...")
-    sys.exit(0)
-
-if __name__ == '__main__':
-    # Проверяем, что все необходимые переменные заданы
-    if not API_TOKEN or not API_ID or not API_HASH or not ADMIN_ID:
-        print("❌ ОШИБКА: Не все переменные окружения заданы!")
-        print("Необходимы: TELEGRAM_TOKEN, API_ID, API_HASH, ADMIN_ID")
-        sys.exit(1)
-    
-    # Загружаем сессию и каналы
-    MASTER_SESSION = load_master_session()
-    channels = load_channels()
-    
-    print("=" * 50)
-    print("🤖 Бот для поиска по группам запущен")
-    print(f"👑 Админ ID: {ADMIN_ID}")
-    print(f"📊 Групп/каналов в базе: {len(channels)}")
-    print("=" * 50)
-    
-    # Запускаем бота в отдельном потоке (daemon=True, чтобы завершался вместе с основным)
-    bot_thread = threading.Thread(target=run_bot_polling, daemon=True)
-    bot_thread.start()
-    
-    # Регистрируем обработчики сигналов для graceful shutdown
-    signal.signal(signal.SIGINT, shutdown)
-    signal.signal(signal.SIGTERM, shutdown)
-    
-    # Запускаем Flask-сервер, который будет слушать порт, назначенный Render
-    port = int(os.environ.get('PORT', 5000))
-    print(f"🌐 Запуск веб-сервера на порту {port}")
-    flask_app.run(host='0.0.0.0', port=port)
